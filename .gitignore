@@ -1,0 +1,30 @@
+# AWS/SAM
+.aws-sam/
+.sam/
+template.packaged.yaml
+
+# Local creds & env
+.env
+.env.*
+.aws/
+*.pem
+*.key
+*.keystore
+
+# Dependencies & build
+node_modules/
+__pycache__/
+*.pyc
+dist/
+build/
+.venv/
+venv/
+
+# Editor/OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# AWS SAM CLI installer files
+aws-sam-cli-linux-x86_64.zip
+sam-installation/
