@@ -1,0 +1,102 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Serverless URL Shortener with Expiration, Analytics, and JSON Logs
+
+Globals:
+  Function:
+    Runtime: nodejs18.x
+    Timeout: 5
+    MemorySize: 256
+    Tracing: Active          # keep if you want X-Ray; remove if not
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref LinksTable
+        TTL_ATTRIBUTE: expiresAt
+        LOG_LEVEL: info      # debug | info | warn | error
+
+Resources:
+  # API access logs (JSON) — optional but useful
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/apigw/${AWS::StackName}-access"
+      RetentionInDays: 14
+
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      TracingEnabled: true          # X-Ray traces for API Gateway
+      Cors:
+        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowOrigin: "'*'"
+      AccessLogSetting:
+        DestinationArn: !GetAtt ApiLogGroup.Arn
+        Format: >-
+          {"requestId":"$context.requestId","ip":"$context.identity.sourceIp",
+           "routeKey":"$context.routeKey","status":$context.status,
+           "latency":$context.responseLatency,"xrayTraceId":"$context.xrayTraceId",
+           "errorMessage":"$context.error.message","integrationError":"$context.integration.error"}
+
+  CreateLinkFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/create.handler
+      Events:
+        PostLink:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /links
+            Method: post
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LinksTable
+
+  RedirectFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/redirect.handler
+      Events:
+        GetCode:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /{code}
+            Method: get
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LinksTable
+
+  StatsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src/stats.handler
+      Events:
+        GetStats:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /links/{code}/stats
+            Method: get
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LinksTable
+
+  LinksTable:
+    Type: AWS::Serverless::SimpleTable
+    Properties:
+      TableName: !Sub '${AWS::StackName}-links'
+      PrimaryKey:
+        Name: code
+        Type: String
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLive:
+        AttributeName: expiresAt
+
+Outputs:
+  ApiUrl:
+    Description: API base URL
+    Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.amazonaws.com/prod'
